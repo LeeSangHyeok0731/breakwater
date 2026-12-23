@@ -9,8 +9,7 @@ import { heldDef, heldStyle, meleeLook, RANGED_AURA } from './weaponArt';
 import { createWeaponSprites, heldKey, heldOrigin } from './weaponSprites';
 import { DEPTH } from './fx';
 import type { Derived } from './stats';
-import { DAO_AIRBORNE } from './swordMotion/daoMotions';
-import { daoFrameAt, daoLastFrame, daoSkillFrameAt, daoSkillTexKey, daoTexKey, hasDaoMotion, isDaoSkill, hasSwordMotion, isSwordSkill, SWORD_ORIGIN_X, skillFrameAt, skillTexKey, swordFrameAt, swordLastFrame, swordTexKey, type DaoSkill, type SwordSkill } from './swordMotion';
+import { daoLastFrame, daoTexKey, hasSwordMotion, isSwordSkill, SWORD_ORIGIN_X, skillFrameAt, skillTexKey, swordFrameAt, swordLastFrame, swordTexKey, type SwordSkill } from './swordMotion';
 import { InputBuffer } from './moves/inputBuffer';
 import { MoveRun, type MoveDef } from './moves/types';
 import { toneOf } from './tone';
@@ -45,11 +44,6 @@ export type ActionKind =
   | 'cast'
   | 'manaball'
   | 'laser'
-  | 'cleave'
-  | 'crescent'
-  | 'skyfall'
-  | 'hamstring'
-  | 'iai'
   | 'shoot'
   | 'volley'
   | 'rapid'
@@ -67,7 +61,7 @@ export interface PlayerAction {
   /** 검 평타 연계 단계 (1~5). 시작할 때 정해 두고, 동작 그림을 고르는 데 쓴다. */
   step?: number;
   /** 검사 스킬 몸동작 (종류가 곧 동작이 아닌 경우: 함성은 'cast'로 시작한다) */
-  motion?: SwordSkill | DaoSkill;
+  motion?: SwordSkill;
 }
 
 export interface Buff {
@@ -94,11 +88,6 @@ const MOVES: Partial<Record<ActionKind, string[]>> = {
   upper: ['hero-attack', 'hero-attack', 'hero-jump-attack'],
   sunder: ['hero-attack', 'hero-jump-attack', 'hero-attack'],
   waves: ['hero-attack', 'hero-jump-attack'],
-  crescent: ['hero-attack', 'hero-attack', 'hero-jump-attack'],
-  skyfall: ['hero-jump-attack'],
-  hamstring: ['hero-crouch-slash'],
-  // 발도: 돌진하며 베고, 칼바람이 몰아치는 동안 자세를 낮춘 채 버틴다.
-  iai: ['hero-attack', 'hero-crouch', 'hero-crouch', 'hero-crouch', 'hero-crouch'],
 };
 
 /** 1m를 몇 픽셀로 보는가 (데이터의 m/s 이동속도를 픽셀로 바꿀 때) */
@@ -210,9 +199,6 @@ export class Player {
   private lastSwordStep = 0;
   /** 마지막 이어 치기 단이 검인지 도인지 */
   private lastComboWeapon: 'sword' | 'dao' = 'sword';
-  /** 동작 없이 계속 보일 자세 (혈월을 모으는 동안) 와 그 뒤 흐른 시간 */
-  holdMotion?: DaoSkill;
-  holdT = 0;
   private lastSwordAt = -1e9;
   /** 직업 교체 직후 몸이 하얗게 번쩍이는 시간 */
   private swapFlash = 0;
@@ -411,7 +397,6 @@ export class Player {
       this.hoverTime -= dt;
       if (this.hoverTime <= 0) this.body.setAllowGravity(true);
     }
-    if (this.holdMotion) this.holdT += dt;
     this.silenceTime = Math.max(0, this.silenceTime - dt);
     this.parryCd = Math.max(0, this.parryCd - dt);
     this.dodgeCd = Math.max(0, this.dodgeCd - dt);
@@ -802,26 +787,10 @@ export class Player {
         this.posed = true;
         swordPose = true;
         this.lastSwordStep = 0;
-      } else if (wt === 'dao' && isDaoSkill(name) && (this.grounded || DAO_AIRBORNE.has(name))) {
-        // 도객 스킬·궁극기
-        s.anims.stop();
-        s.setTexture(daoSkillTexKey(name), daoSkillFrameAt(name, a.t));
-        this.posed = true;
-        swordPose = true;
-        this.lastSwordStep = 0;
       } else if (moves) {
         const i = this.moveIndex(a);
         this.play(moves[i % moves.length], a, i);
-        reverse = (a.kind === 'whirl' && i % 2 === 1) || (a.kind === 'crescent' && i === 1);
-      } else if (a.kind === 'slash' && a.step && wt === 'dao' && hasDaoMotion(a.step) && this.grounded) {
-        // 도 평타
-        s.anims.stop();
-        s.setTexture(daoTexKey(a.step), daoFrameAt(a.step, a.t));
-        this.posed = true;
-        swordPose = true;
-        this.lastSwordStep = a.step;
-        this.lastComboWeapon = 'dao';
-        this.lastSwordAt = this.scene.time.now;
+        reverse = a.kind === 'whirl' && i % 2 === 1;
       } else if (a.kind === 'slash' && a.step && hasSwordMotion(a.step) && wt === 'sword' && this.grounded) {
         // 검 평타: 동작이 흐른 시간에 맞는 칸을 직접 보인다 (타격 시점에 타격 칸이 온다).
         s.anims.stop();
@@ -839,12 +808,6 @@ export class Player {
       s.anims.stop();
       if (this.lastComboWeapon === 'dao') s.setTexture(daoTexKey(this.lastSwordStep), daoLastFrame(this.lastSwordStep));
       else s.setTexture(swordTexKey(this.lastSwordStep), swordLastFrame(this.lastSwordStep));
-      this.posed = true;
-      swordPose = true;
-    } else if (this.holdMotion && this.weapon.def.type === 'dao' && this.grounded) {
-      // 혈월을 모으는 동안: 허리를 낮추고 칼에 손을 얹은 채 떤다
-      s.anims.stop();
-      s.setTexture(daoSkillTexKey(this.holdMotion), daoSkillFrameAt(this.holdMotion, this.holdT));
       this.posed = true;
       swordPose = true;
     } else if (this.aiming) this.play(AIM_ANIM);

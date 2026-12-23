@@ -16,24 +16,8 @@ export const DAO_TIMING: [number, number[]][] = [
   [0.74, [0.14, 0.3, 0.48]],
 ];
 
-/** 스킬·궁극기마다 [동작 시간, 타격 시점들] */
-export const DAO_SKILL_TIMING: Record<DaoSkill, [number, number[]]> = {
-  crescent: [0.8, [0.12, 0.3, 0.52]],
-  skyfall: [0.75, [0.12, 0.5]],
-  hamstring: [0.62, [0.1, 0.24, 0.38]],
-  rage: [0.6, []],
-  iai: [0.8, [0.14, 0.3, 0.36, 0.42, 0.5]],
-  // 궁극기: 타격은 이펙트가 정한다
-  moonstorm: [1.05, []],
-  heavenfall: [0.95, []],
-  bloodcharge: [0.6, []],
-  bloodstrike: [0.34, []],
-};
-
 /** 되풀이하는 동작: 이 시각부터 끝까지를 계속 돈다 */
 export const DAO_LOOPS: Partial<Record<DaoSkill, number>> = { bloodcharge: 0.12, bloodstrike: 0.06 };
-/** 공중에서도 보이는 동작 */
-export const DAO_AIRBORNE: ReadonlySet<DaoSkill> = new Set(['skyfall', 'heavenfall']);
 
 // ───────── 평타: 각 단이 끝나는 자세는 다음 단의 시작과 같다 ─────────
 const D1: P = { c: [46, 37], yaw: -20, lean: 3, rf: [40, 62], lf: [56, 62], rh: [55, 32], az: -10, el: 62, len: 32 };
@@ -155,7 +139,7 @@ const hamstring = buildFrames(
   0.62,
 );
 
-// 투혼: 웅크려 투기를 모았다가 앞으로 기울인 채 칼과 주먹을 내밀며 일어선다
+// 월영(옛 투혼): 웅크려 기운을 모았다가 앞으로 기울인 채 칼과 주먹을 내밀며 일어선다
 const rage = buildFrames(
   [
     K0(0, IDLE),
