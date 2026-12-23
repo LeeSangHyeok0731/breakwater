@@ -1,3 +1,4 @@
+import { DAO_POWER, pct, pcts, total } from './skillPower';
 import type { WeaponType } from './weapons';
 
 export interface SkillDef {
@@ -177,7 +178,7 @@ export const SKILLS: SkillDef[] = [
     mana: 18,
     cooldown: 6,
     reqLevel: 1,
-    desc: '[만월] 앞뒤로 크게 휘두른 뒤 둥근 달을 그리며 마무리한다. 힘의 70%·70%·80% 피해(총 220%).',
+    desc: `[만월] 파고들며 앞뒤로 크게 휘두른 뒤 둥근 달을 그리며 마무리한다. 힘의 ${pcts(DAO_POWER.crescent)} 피해(총 ${total(DAO_POWER.crescent)}).`,
   },
   {
     id: 'dao_skyfall',
@@ -187,7 +188,7 @@ export const SKILLS: SkillDef[] = [
     mana: 15,
     cooldown: 5,
     reqLevel: 1,
-    desc: '[낙월] 뛰어오르며 올려 베고, 달이 떨어지듯 내려찍는다. 힘의 80%+200% 피해(총 280%). 내려찍기는 1초 기절.',
+    desc: `[낙월] 뛰어오르며 올려 베고, 달이 떨어지듯 내려찍는다. 힘의 ${pcts(DAO_POWER.skyfall)} 피해(총 ${total(DAO_POWER.skyfall)}). 내려찍기는 1초 기절.`,
   },
   {
     id: 'dao_hamstring',
@@ -197,17 +198,17 @@ export const SKILLS: SkillDef[] = [
     mana: 18,
     cooldown: 8,
     reqLevel: 2,
-    desc: '[연환각] 바닥을 쓸 듯 낮게 세 번 벤다. 힘의 60%·60%·80% 피해(총 200%), 4초 동안 이동속도를 50% 낮춘다.',
+    desc: `[연환각] 바닥을 쓸 듯 낮게 세 번 파고들며 벤다. 힘의 ${pcts(DAO_POWER.hamstring)} 피해. 한 박자 뒤 벤 자리가 터지며 ${pct(DAO_POWER.hamstringLate)} 피해를 더 준다(총 ${total([...DAO_POWER.hamstring, DAO_POWER.hamstringLate])}). 4초 동안 이동속도를 50% 낮춘다.`,
   },
   {
     id: 'dao_rage',
-    name: '투혼',
-    short: '투혼',
+    name: '월영',
+    short: '월영',
     weapon: 'dao',
     mana: 25,
     cooldown: 25,
     reqLevel: 3,
-    desc: '10초 동안 주는 피해가 25%, 이동속도가 20% 증가한다. (이동속도 상한 없음)',
+    desc: `10초 동안 달그림자가 따라 벤다. 도로 준 피해의 ${pct(DAO_POWER.shadow)}가 한 박자 뒤 한 번 더 들어가고, 이동속도가 20% 증가한다. (이동속도 상한 없음)`,
   },
   {
     id: 'dao_iai',
@@ -217,7 +218,7 @@ export const SKILLS: SkillDef[] = [
     mana: 40,
     cooldown: 14,
     reqLevel: 4,
-    desc: '눈 깜짝할 사이에 앞으로 9m 돌진하며 경로의 적을 벤다(힘의 100%). 곧이어 지나간 길에 칼바람이 네 번 몰아친다(각 100%, 총 500%). 돌진 중에는 무적.',
+    desc: `눈 깜짝할 사이에 앞으로 돌진하며 경로의 적을 벤다(힘의 ${pct(DAO_POWER.iai)}). 칼을 거두는 순간 지나온 길이 ${DAO_POWER.iaiBursts}번 터진다(각 ${pct(DAO_POWER.iai)}, 총 ${pct(DAO_POWER.iai * (1 + DAO_POWER.iaiBursts))}). 돌진하는 동안은 맞지 않고, 칼을 거둘 때까지 밀려나지 않는다.`,
   },
   {
     id: 'bow_fan',
@@ -362,7 +363,7 @@ export const SKILLS: SkillDef[] = [
     mana: 50,
     cooldown: 18,
     reqLevel: 6,
-    desc: '거대한 초승달 참격 6개를 앞뒤로 번갈아 날린다. 참격은 화면 끝까지 날아가며 닿는 적마다 힘의 350% 피해.',
+    desc: `거대한 초승달 참격 6개를 앞뒤로 번갈아 날린다. 참격은 화면 끝까지 날아가며 닿는 적마다 힘의 ${pct(DAO_POWER.moonstorm)} 피해. 참격 사이에 구르기로 끊을 수 있다.`,
   },
   {
     id: 'dao_heaven_fall',
@@ -373,7 +374,7 @@ export const SKILLS: SkillDef[] = [
     mana: 60,
     cooldown: 22,
     reqLevel: 8,
-    desc: '하늘 높이 뛰어올라 내려찍는다. 화면 전체의 땅이 갈라지며 땅 위의 모든 적에게 힘의 900% 피해, 2초 기절.',
+    desc: `하늘 높이 뛰어올라 내려찍는다. 땅이 양옆으로 갈라지며 화면 안 땅 위의 모든 적에게 힘의 ${pct(DAO_POWER.heavenfall)} 피해, 2초 기절.`,
   },
   {
     id: 'dao_blood_moon',

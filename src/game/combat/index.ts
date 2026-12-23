@@ -135,8 +135,15 @@ export function updatePlayerCombat(b: BattleScene, dt: number): void {
   }
 
   for (let i = 0; i < SLOT_ACTIONS.length; i++) {
-    if (input.pressed(SLOT_ACTIONS[i])) tryCast(b, p.weapon.slots[i], i);
+    if (input.pressed(SLOT_ACTIONS[i])) p.skillBuf.press(i);
   }
+  const slot = p.skillBuf.peek();
+  if (slot === null) return;
+  const skill = p.weapon.slots[slot];
+  // 동작·구르기·재사용 대기가 0.2초 안에 끝나면 이어서 나간다.
+  if (p.dodgeTime > 0 || (p.move && !p.move.tl.canCancel('skill')) || (skill && (p.cooldowns.get(skill.id) ?? 0) > 0)) return;
+  p.skillBuf.clear();
+  tryCast(b, skill, slot);
 }
 
 function advance(b: BattleScene, dt: number): void {

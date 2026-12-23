@@ -29,6 +29,7 @@ import { RaidFight } from './raid/raidFight';
 import { buildLevel, FLOOR_Y, VIEW_H, type Level } from './world';
 import { ORB_FX, Projectiles } from './battle/projectiles';
 import { Hazards } from './battle/hazards';
+import { Echoes } from './moves/echoes';
 
 export type { BoltSpec, EnemyBoltOpts } from './battle/projectiles';
 export type { FieldSpec } from './battle/hazards';
@@ -64,7 +65,7 @@ const HIT_COLOR: Record<WeaponType, number> = {
 const BUFF_COLOR: Record<string, number> = {
   cry: 0xffb040,
   amp: 0x7fe8ff,
-  rage: 0xff5a3a,
+  rage: 0x9a7aff,
   haste: 0x9ff0c0,
   tactical: 0xffd890,
 };
@@ -107,6 +108,8 @@ export class BattleScene extends Phaser.Scene {
   private monsterGroup!: Phaser.Physics.Arcade.Group;
   private projectiles!: Projectiles;
   private hazards!: Hazards;
+  /** 도객의 늦은 참격 */
+  echoes!: Echoes;
   /** 버프 기운이 피어오르는 간격 */
   private auraTimer = 0;
 
@@ -264,6 +267,7 @@ export class BattleScene extends Phaser.Scene {
     cam.setDeadzone(60, 40);
     cam.fadeIn(300);
 
+    this.echoes = new Echoes(this);
     this.hazards = new Hazards(this);
     this.projectiles = new Projectiles(this);
 
@@ -341,6 +345,7 @@ export class BattleScene extends Phaser.Scene {
     if (dev.noCooldown) for (const id of p.cooldowns.keys()) p.cooldowns.set(id, 0);
     p.onPlatform = p.grounded && p.feet < FLOOR_Y - 4;
     updatePlayerCombat(this, dt);
+    this.echoes.update(dt);
     this.usePotions(dt);
     p.updateMovement(dt, input);
     p.animate();
@@ -509,6 +514,7 @@ export class BattleScene extends Phaser.Scene {
     m.hp -= dmg;
     this.hitHook?.(m);
     this.training?.record(m, dmg, crit, this.src);
+    this.echoes.onHit(m, base);
     // 탄검강의 타격도 다음 마나검으로 쌓인다.
     this.skyStacks++;
     m.onHit(p.x, opts.knock ?? 0, !opts.silent);

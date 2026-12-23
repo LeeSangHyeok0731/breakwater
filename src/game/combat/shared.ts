@@ -4,7 +4,7 @@ import type { BattleScene, HitOpts } from '../battleScene';
 import type { ActionKind } from '../player2d';
 import { meleeLook } from '../weaponArt';
 import type { SlashStyle } from '../fxArt';
-import type { Palette3 } from '../vfx';
+import { aura, glow, shards, shockwave, tint, tone, twinkles, wisps, type Palette3 } from '../vfx';
 
 /** 이 동작 중에는 스킬로 끊을 수 없다 (채널링). */
 export const CHANNELS: ReadonlySet<ActionKind> = new Set(['laser', 'barrage', 'volley', 'snipe']);
@@ -83,4 +83,25 @@ export function palOf(c: number): Palette3 {
     return (ch(16) << 16) | (ch(8) << 8) | ch(0);
   };
   return [c, mix(0.45), mix(0.85)];
+}
+
+/** 시전 연출: 발밑 마법진과 피어오르는 기운. 버프는 빛기둥까지 솟는다. */
+export function castCircle(b: BattleScene, color: number, pillar = false): void {
+  const p = b.player;
+  b.fx.circle(p.x, p.feet, color, 72, 650);
+  b.fx.embers(p.x, p.feet - 4, color, 10, 16, 50);
+  if (pillar) b.fx.pillar(p.x, p.feet, color, 110, 650);
+  const pal = palOf(color);
+  shockwave(b, p.x, p.feet, 90, pal, 460, 0.3, 5);
+  shards(b, p.x, p.feet - 20, pal, 12, 120, 600);
+  // 발밑에 색이 고이고, 결이 몸을 타고 말려 오른다.
+  glow(b, p.x, p.feet, 80, tone(pal).rim, 600, 0.6, 0.35);
+  wisps(b, p.x, p.feet - 4, pal, 4, 70, 520, { angle: -Math.PI / 2, cone: 0.9, curl: 3, width: 4 });
+  b.fx.sparks(p.x, p.feet - 4, color, pillar ? 12 : 6, -Math.PI / 2, 0.7, 240, 480, 160);
+  twinkles(b, p.x, p.y - 14, 34, pal[2], pillar ? 6 : 3, 420);
+  // 버프는 하늘까지 솟는 빛기둥과 겹겹이 퍼지는 고리
+  if (pillar) {
+    aura(b, p.x, p.feet, pal, 70);
+    tint(b, color, 0.14, 380);
+  }
 }
