@@ -5,36 +5,15 @@ import { sfx } from '../../core/audio';
 import { SKY_FLASH_ID, skyShotMana, type SkillDef } from '../../data/skills';
 import type { BattleScene } from '../battleScene';
 import { DEPTH } from '../fx';
-import { castUltimate } from '../ultimates';
-import { afterglow, aura, column, crescent, flare, flutter, glow, hues, impactBurst, PAL, pop, rays, shards, shockwave, tint, tone, twinkles, wisps } from '../vfx';
-import { DAO_SKILL_TIMING } from '../swordMotion/daoMotions';
+import { castUltimate, ultOpening } from '../ultimates';
+import { afterglow, column, crescent, flare, flutter, glow, hues, impactBurst, PAL, pop, rays, shockwave, tone, twinkles, wisps } from '../vfx';
+import { SKILL_MOVES } from '../moves';
 import { SKILL_TIMING } from '../swordMotion/skillMotions';
 import { snipeSight } from './hits';
-import { CHANNELS, combatState, palOf } from './shared';
+import { castCircle, CHANNELS, combatState, palOf } from './shared';
 
 /** 부채 사격 다섯 화살의 색 (위에서 아래로) */
 const FAN_COLORS = [0xff7a8a, 0xffb050, 0xfff0a0, 0x9affc0, 0x7fd0ff];
-
-/** 시전 연출: 발밑 마법진과 피어오르는 기운. 버프는 빛기둥까지 솟는다. */
-function castCircle(b: BattleScene, color: number, pillar = false): void {
-  const p = b.player;
-  b.fx.circle(p.x, p.feet, color, 72, 650);
-  b.fx.embers(p.x, p.feet - 4, color, 10, 16, 50);
-  if (pillar) b.fx.pillar(p.x, p.feet, color, 110, 650);
-  const pal = palOf(color);
-  shockwave(b, p.x, p.feet, 90, pal, 460, 0.3, 5);
-  shards(b, p.x, p.feet - 20, pal, 12, 120, 600);
-  // 발밑에 색이 고이고, 결이 몸을 타고 말려 오른다.
-  glow(b, p.x, p.feet, 80, tone(pal).rim, 600, 0.6, 0.35);
-  wisps(b, p.x, p.feet - 4, pal, 4, 70, 520, { angle: -Math.PI / 2, cone: 0.9, curl: 3, width: 4 });
-  b.fx.sparks(p.x, p.feet - 4, color, pillar ? 12 : 6, -Math.PI / 2, 0.7, 240, 480, 160);
-  twinkles(b, p.x, p.y - 14, 34, pal[2], pillar ? 6 : 3, 420);
-  // 버프는 하늘까지 솟는 빛기둥과 겹겹이 퍼지는 고리
-  if (pillar) {
-    aura(b, p.x, p.feet, pal, 70);
-    tint(b, color, 0.14, 380);
-  }
-}
 
 /** 보호막이 몸을 감싸며 펼쳐진다. */
 function hexPop(b: BattleScene, color: number): void {
@@ -114,6 +93,12 @@ function targetAhead(b: BattleScene, maxDist: number, fallback: number): number 
 function castSkill(b: BattleScene, skill: SkillDef): void {
   const p = b.player;
   const s = b.stats;
+  const move = SKILL_MOVES[skill.id];
+  if (move) {
+    if (skill.tier) ultOpening(b, skill.id);
+    p.startMove(move, skill.id);
+    return;
+  }
   const f = p.facing;
   switch (skill.id) {
     case 'sword_whirl':
@@ -217,37 +202,6 @@ function castSkill(b: BattleScene, skill: SkillDef): void {
       wisps(b, p.x, p.y - 6, PAL.arcane, 8, 110, 640, { curl: 3.4, width: 6 });
       flutter(b, p.x, p.y - 4, 'star', hues(PAL.arcane), 18, { spread: 34, spreadY: 26, speed: 70, gravity: -70, life: 1100, within: 300 });
       p.startAction('cast', 0.35);
-      break;
-    case 'dao_crescent':
-      p.startAction('crescent', ...DAO_SKILL_TIMING.crescent);
-      break;
-    case 'dao_skyfall':
-      p.startAction('skyfall', ...DAO_SKILL_TIMING.skyfall);
-      break;
-    case 'dao_hamstring':
-      p.startAction('hamstring', ...DAO_SKILL_TIMING.hamstring);
-      break;
-    case 'dao_rage':
-      p.addBuff({ id: 'rage', name: '투혼', damageMul: 0.25, speedMul: 0.2, time: 10 });
-      castCircle(b, 0xff5a3a, true);
-      p.startAction('cast', ...DAO_SKILL_TIMING.rage);
-      p.action!.motion = 'rage';
-      // 웅크려 투기를 모은 뒤 몸을 일으키는 순간에 터진다.
-      b.time.delayedCall(200, () => {
-        b.fx.boom(p.x, p.y - 4, 22, 'fire');
-        b.fx.ring(p.x, p.feet, 90, 0xff5a3a, 380);
-        b.fx.flashScreen(0xff3a1a, 0.18, 200);
-        rays(b, p.x, p.y - 6, 14, 160, PAL.flame, 460);
-        flare(b, p.x, p.y - 6, 60, PAL.flame, 400);
-        // 투혼: 붉은 불길이 몸을 휘감아 오르고 자홍빛 열기가 번진다.
-        shockwave(b, p.x, p.y - 6, 140, PAL.crimson, 460, 1, 5);
-        wisps(b, p.x, p.feet - 6, PAL.flame, 8, 130, 640, { angle: -Math.PI / 2, cone: 1.0, curl: 2.8, width: 8 });
-        flutter(b, p.x, p.y, 'flame', hues(PAL.flame), 24, { spread: 22, spreadY: 22, speed: 130, cone: 0.7, gravity: -140, life: 1000, within: 260 });
-        b.fx.shake(0.9);
-      });
-      break;
-    case 'dao_iai':
-      p.startAction('iai', ...DAO_SKILL_TIMING.iai);
       break;
     case 'bow_fan': {
       const m = p.muzzle();

@@ -6,8 +6,8 @@ import type { BattleScene } from '../battleScene';
 import { DEPTH } from '../fx';
 import type { ActionKind } from '../player2d';
 import { meleeLook } from '../weaponArt';
-import { afterglow, column, crescent, flare, flutter, glow, hues, impactBurst, PAL, pop, rays, shards, shockwave, tint, twinkles, wisps } from '../vfx';
-import { comboSlash, manaCombo, gunShot } from './basic';
+import { afterglow, column, crescent, flare, flutter, glow, hues, impactBurst, PAL, pop, rays, shards, shockwave, twinkles, wisps } from '../vfx';
+import { manaCombo, gunShot } from './basic';
 import { swordCombo } from './swordCombo';
 import { box, around, combatState, slashStyle, swingFx, LONG, swordReach } from './shared';
 
@@ -19,47 +19,33 @@ const SWINGS: ReadonlySet<ActionKind> = new Set([
   'upper',
   'whirl',
   'sunder',
-  'cleave',
-  'crescent',
-  'skyfall',
-  'hamstring',
-  'iai',
 ]);
-
-/** 도 평타가 느려진 만큼 한 타 피해를 키운다 (5연타 약 2.04초 → 2.42초) [초안] */
-const DAO_DPS_COMP = 1.19;
 
 /** 레이저 판정 띠의 절반 높이 (px) */
 const LASER_HALF_H = 12;
-/** 발도가 지나간 길 (뒤따르는 칼바람이 친다) */
-let iaiPath: { x0: number; len: number; y: number } | null = null;
-
 export function performHit(b: BattleScene, kind: ActionKind, index: number): void {
   const p = b.player;
   const base = b.weaponBase();
-  const dao = p.weapon.def.type === 'dao';
-  const mul = dao ? 1.2 : 1;
   // 기본 잔상 색은 무기마다 다르다 (화염검은 붉게, 월광도는 푸르게).
   const color = meleeLook(p.weapon.def).slash;
   const f = p.facing;
   if (SWINGS.has(kind)) sfx.play('slash');
   switch (kind) {
     case 'slash':
-      if (p.weapon.def.type === 'sword') swordCombo(b, p.combo || 1, index, base * mul, color);
-      else comboSlash(b, p.combo || 1, index, base * mul * DAO_DPS_COMP, color);
+      swordCombo(b, p.combo || 1, index, base, color);
       break;
     case 'airSlash':
       b.fx.slash(p.x + f * 14, p.y - 4, f, swordReach(p, 40), color, true, { style: slashStyle(b), stretch: LONG[0], squash: LONG[1] });
       b.fx.sparks(p.x + f * 40, p.y + 14, color, 4, Math.PI / 2 - f * 0.6, 0.5, 170, 260);
       swingFx(b, p.x + f * 36, p.y - 4);
-      box(b, -8, swordReach(p, 76), 76, 6, base * 1.0 * mul, { basic: true, knock: 70 });
+      box(b, -8, swordReach(p, 76), 76, 6, base, { basic: true, knock: 70 });
       break;
     case 'crouchSlash':
       b.fx.slash(p.x + f * 18, p.y + 10, f, swordReach(p, 34), color, false, { style: slashStyle(b), stretch: LONG[0], squash: 0.6 });
       b.fx.sparks(p.x + f * 44, p.feet - 2, color, 4, f === 1 ? -0.5 : Math.PI + 0.5, 0.5, 150, 260);
       b.fx.smoke(p.x + f * 30, p.feet - 4, 1, 0x9a8a70, -6);
       swingFx(b, p.x + f * 36, p.y + 10);
-      box(b, 0, swordReach(p, 70), 24, -10, base * 0.9 * mul, { basic: true, knock: 60 });
+      box(b, 0, swordReach(p, 70), 24, -10, base * 0.9, { basic: true, knock: 60 });
       break;
     case 'thrust':
       // 찌르기: 칼끝에서 빛이 앞으로 꿰뚫고 나간다.
@@ -72,26 +58,6 @@ export function performHit(b: BattleScene, kind: ActionKind, index: number): voi
       p.afterimage(color);
       box(b, 0, 110, 22, 2, base * 1.3, { basic: true, knock: 120 });
       break;
-    case 'cleave': {
-      // 차징 횡베기: 모은 만큼 커지고, 끝까지 모으면 불꽃처럼 터진다.
-      const c = combatState.cleaveCharge;
-      const col = c > 0.95 ? 0xffb060 : color;
-      b.fx.slash(p.x + f * 14, p.y - 2, f, 46 + c * 16, col, true, { style: slashStyle(b), stretch: 1.4, squash: 0.8 });
-      if (c > 0.5) b.fx.slash(p.x + f * 10, p.y - 2, f, 36 + c * 10, col, false, { up: true, speed: 1.4, style: slashStyle(b), stretch: 1.4, squash: 0.8 });
-      b.fx.sparks(p.x + f * (50 + c * 20), p.y + 4, col, 5 + Math.round(c * 8), f === 1 ? 0.4 : Math.PI - 0.4, 0.8, 200 + c * 100, 320);
-      if (c > 0.5) p.afterimage(col);
-      box(b, 0, 90 + c * 20, 56, 2, base * (1.1 + 1.4 * c), { basic: true, knock: 140 + c * 80 });
-      if (c > 0.95) {
-        b.fx.shake(0.8);
-        b.fx.spark(p.x + f * 50, p.y - 2, 0xffc080, 3);
-        b.fx.burst(p.x + f * 40, p.y - 2, 0xffb060, 16, 160, 380);
-        b.fx.ring(p.x + f * 30, p.feet, 70, 0xffa040);
-        pop(b, p.x + f * 56, p.y - 2, 0xfff0c0, 2.4);
-        rays(b, p.x + f * 56, p.y - 2, 8, 70, PAL.flame, 300);
-        twinkles(b, p.x + f * 60, p.y - 6, 40, 0xfff0c0, 4);
-      }
-      break;
-    }
     // ─── 검사 초식 ───
     case 'whirl': {
       // 선풍: 몸을 돌리며 앞뒤로 네 번 벤다.
@@ -188,94 +154,6 @@ export function performHit(b: BattleScene, kind: ActionKind, index: number): voi
       break;
     }
     // ─── 도객 초식 ───
-    case 'crescent':
-      // 만월: 앞뒤로 크게 휘두른 뒤, 둥근 달을 그리며 마무리한다.
-      if (index < 2) {
-        const dir = (index === 0 ? f : -f) as 1 | -1;
-        b.fx.slash(p.x + dir * 6, p.y - 2, dir, 54, 0xff9a6a, true, { up: index === 1, style: 'moon', stretch: 1.3 });
-        b.fx.sparks(p.x + dir * 60, p.y - 2, 0xffb080, 6, dir === 1 ? 0 : Math.PI, 0.9, 230, 320);
-        p.afterimage(0xffa040);
-        b.fx.burst(p.x + dir * 30, p.y - 2, 0xffb080, 6, 110, 300);
-        crescent(b, p.x, p.y - 4, dir, 90, index ? PAL.rose : PAL.moon, { from: index === 1 ? 1.5 : -1.5, to: index === 1 ? -1.4 : 1.4, ms: 320 });
-        flutter(b, p.x + dir * 60, p.y - 4, 'star', [0xffe070, 0xff8ad0, 0xfff0d0], 4, { spread: 26, speed: 60, life: 600 });
-        around(b, 160, 64, 2, b.skillBase({ str: 0.7 }), { knock: 60 });
-      } else {
-        b.fx.slash(p.x, p.y - 2, 1, 60, 0xffc08a, true, { style: 'moon', stretch: 1.2 });
-        b.fx.slash(p.x, p.y - 2, -1, 60, 0xffc08a, true, { up: true, style: 'moon', stretch: 1.2 });
-        pop(b, p.x, p.y - 4, 0xfff0d0, 3.4);
-        twinkles(b, p.x, p.y - 10, 90, 0xfff0d0, 8, 420);
-        b.fx.sparks(p.x, p.y - 4, 0xffc08a, 14, 0, Math.PI, 280, 420);
-        b.fx.ring(p.x, p.feet, 100, 0xff9a6a, 400);
-        b.fx.burst(p.x, p.y - 4, 0xffd0a0, 18, 170, 420);
-        // 둥근 보름달: 앞뒤 거대한 초승달이 겹쳐 원을 그린다.
-        // 한쪽은 주황, 한쪽은 장밋빛 달: 두 색이 맞물려 보름달이 된다.
-        crescent(b, p.x, p.y - 4, 1, 110, PAL.moon, { from: -1.6, to: 1.6, ms: 420 });
-        crescent(b, p.x, p.y - 4, -1, 110, PAL.rose, { from: 1.6, to: -1.6, ms: 420 });
-        wisps(b, p.x, p.y - 4, PAL.moon, 8, 140, 560, { curl: 2.8, width: 7 });
-        flutter(b, p.x, p.y - 8, 'star', [0xffe070, 0xff8ad0, 0xfff0d0, 0xffa040], 16, { spread: 70, spreadY: 40, speed: 80, life: 1000, within: 300 });
-        afterglow(b, p.x, p.feet, 220, PAL.moon, 'star', 1000);
-        flare(b, p.x, p.y - 4, 70, PAL.moon, 360);
-        shockwave(b, p.x, p.feet, 220, PAL.moon, 520);
-        rays(b, p.x, p.y - 4, 14, 150, PAL.moon);
-        b.fx.shake(1.1);
-        around(b, 160, 64, 2, b.skillBase({ str: 0.8 }), { knock: 130 });
-      }
-      break;
-    case 'skyfall':
-      // 낙월: 뛰어오르며 올려 베고, 달이 떨어지듯 내려찍는다.
-      if (index === 0) {
-        if (p.grounded) p.body.setVelocityY(-260);
-        b.fx.slash(p.x + f * 6, p.y - 22, f, 42, 0xc8b0ff, true, { up: true, style: 'moon', squash: 1.25 });
-        b.fx.sparks(p.x + f * 20, p.y - 20, 0xd8c8ff, 8, -Math.PI / 2, 0.5, 300, 420, 200);
-        p.afterimage(0xc8b0ff);
-        b.fx.embers(p.x, p.feet, 0xd8c8ff, 8, 10, 40);
-        crescent(b, p.x, p.y - 26, f, 70, PAL.violet, { from: 1.5, to: -1.6, ms: 300 });
-        wisps(b, p.x, p.feet - 6, PAL.violet, 4, 110, 420, { angle: -Math.PI / 2, cone: 0.5, curl: 1.6, width: 5 });
-        flutter(b, p.x, p.y - 20, 'star', hues(PAL.violet), 6, { spread: 14, spreadY: 30, speed: 70, life: 700 });
-        box(b, 0, 56, 116, 36, b.skillBase({ str: 0.8 }), { knock: 20 });
-      } else {
-        p.body.setVelocityY(520);
-        const gy = b.floorY();
-        b.fx.slash(p.x + f * 8, p.y - 6, f, 50, 0xc8b0ff, true, { rot: 0.35, style: 'moon', squash: 1.2 });
-        b.fx.sparks(p.x + f * 24, gy - 4, 0xd8c8ff, 14, -Math.PI / 2, 1.2, 320, 520, 520);
-        twinkles(b, p.x + f * 24, gy - 50, 60, 0xffe0ff, 6, 400);
-        p.afterimage(0xc8b0ff);
-        b.fx.ring(p.x + f * 20, gy, 90, 0xc8b0ff, 380);
-        b.fx.boom(p.x + f * 24, gy - 10, 24, 'dark');
-        for (let i = -2; i <= 2; i++) b.fx.smoke(p.x + f * 24 + i * 14, gy - 4, 1, 0x9a8aa8, -10);
-        // 달이 떨어진 자리: 보랏빛 폭발과 땅을 타는 충격파
-        impactBurst(b, p.x + f * 24, gy - 14, 70, PAL.violet, gy);
-        column(b, p.x + f * 24, gy, 30, 260, PAL.violet, 520);
-        tint(b, 0x7a2aff, 0.15, 300);
-        // 달이 부서진 자리: 분홍·남색 결이 땅을 타고 번지고 별 부스러기가 튀어 오른다.
-        shockwave(b, p.x + f * 24, gy, 150, PAL.rose, 520, 0.28, 5);
-        wisps(b, p.x + f * 24, gy - 4, PAL.violet, 7, 110, 520, { angle: -Math.PI / 2, cone: 1.4, curl: 2.6, width: 6 });
-        flutter(b, p.x + f * 24, gy - 10, 'star', hues(PAL.violet), 16, { spread: 30, spreadY: 8, speed: 220, cone: 1.2, gravity: 260, life: 900 });
-        afterglow(b, p.x + f * 24, gy, 170, PAL.violet, 'star', 1000);
-        b.fx.shake(1.4);
-        box(b, 0, 70, 90, -6, b.skillBase({ str: 2.0 }), { stun: 1.0, knock: 90 });
-      }
-      break;
-    case 'hamstring':
-      // 연환각: 바닥을 쓸 듯 낮게 세 번 벤다.
-      b.fx.slash(p.x + f * 12, p.y + 10, f, 30, 0x8fe0ff, false, { squash: 0.5, up: index === 1, rot: 0.15, speed: 1.4, style: 'steel', stretch: 1.5 });
-      b.fx.sparks(p.x + f * 50, p.feet - 6, 0x8fe0ff, 5, f === 1 ? -0.35 : Math.PI + 0.35, 0.45, 240, 280, 300);
-      b.fx.smoke(p.x + f * 24, p.feet - 4, 1, 0x9a8a70, -6);
-      crescent(b, p.x + f * 10, p.y + 10, f, 70, index === 1 ? PAL.aurora : PAL.frost, { from: -0.9, to: 1.0, ms: 220, squash: 0.35 });
-      flutter(b, p.x + f * 50, p.feet - 8, 'snow', [0xb8ffe8, 0x9ff0ff, 0xc8b0ff, 0xffffff], 4, { spread: 20, spreadY: 6, speed: 90, cone: 1.0, gravity: 60, life: 700 });
-      glow(b, p.x + f * 46, p.feet - 2, 60, 0x6a4aff, 300, 0.5, 0.4);
-      if (index === 2) {
-        shockwave(b, p.x + f * 40, p.feet, 120, PAL.frost, 380);
-        wisps(b, p.x + f * 40, p.feet - 4, PAL.frost, 5, 80, 420, { angle: f === 1 ? -0.5 : Math.PI + 0.5, cone: 0.9, curl: 2.4 });
-        afterglow(b, p.x + f * 46, p.feet, 130, PAL.frost, 'snow', 800);
-      }
-      p.body.setVelocityX(f * 70);
-      box(b, 0, 64, 30, -8, b.skillBase({ str: index === 2 ? 0.8 : 0.6 }), { slow: [0.5, 4], knock: index === 2 ? 60 : 20 });
-      break;
-    case 'iai':
-      if (index === 0) performIai(b);
-      else iaiAftershock(b, index);
-      break;
     case 'manaball':
       manaCombo(b, p.combo || 1, base);
       break;
@@ -344,66 +222,6 @@ export function performHit(b: BattleScene, kind: ActionKind, index: number): voi
     }
     default:
       break;
-  }
-}
-
-/** 발도: 앞으로 순간 돌진하며 경로의 적을 벤다. 지나간 길은 iaiPath에 남겨 뒤따르는 칼바람이 쓴다. */
-function performIai(b: BattleScene): void {
-  const p = b.player;
-  const len = 170;
-  const f = p.facing;
-  const x0 = f === 1 ? p.x : p.x - len;
-  iaiPath = { x0, len, y: p.y };
-  b.hitArea(x0, p.y - 26, len, 52, b.skillBase({ str: 1.0 }), { knock: 20 });
-  // 지나간 자리: 하얀 섬광 선과 잔상
-  b.fx.streak(p.x + f * len, p.y - 2, f === 1 ? 0 : Math.PI, len + 20, 0xffe2c4, 320, 2);
-  b.fx.streak(p.x + f * len, p.y + 4, f === 1 ? 0 : Math.PI, len, 0xffffff, 180, 1);
-  for (let i = 0; i <= 8; i++) {
-    const ix = p.x + (f * (i * len)) / 8;
-    b.fx.burst(ix, p.y - 2, 0xffe2c4, 1, 40, 260);
-    b.fx.sparks(ix, p.y - 2, 0xffe2c4, 2, f === 1 ? Math.PI : 0, 0.5, 160, 260, 120);
-  }
-  // 떠난 자리에 남는 잔상
-  p.afterimage(0xffb070);
-  // 지나간 길을 따라 벚꽃잎이 흩날린다.
-  flutter(b, p.x + (f * len) / 2, p.y - 6, 'petal', hues(PAL.sakura), 16, { spread: len / 2, spreadY: 10, speed: 50, angle: f === 1 ? Math.PI : 0, cone: 0.9, gravity: 45, sway: 16, life: 1300, within: 160 });
-  glow(b, p.x + (f * len) / 2, p.y - 2, len * 0.6, 0xc03ae0, 420, 0.45, 0.4);
-  b.fx.bigSlash(p.x, p.y - 6, p.x + f * (len + 10), p.y - 4, 0xff8ad0, 3, 260);
-  pop(b, p.x + f * len, p.y - 2, 0xfff0d0, 2);
-  twinkles(b, p.x + (f * len) / 2, p.y - 6, 60, 0xfff0d0, 5, 300);
-  b.fx.bigSlash(p.x, p.y - 2, p.x + f * (len + 30), p.y - 2, 0xffb070, 10, 300);
-  flare(b, p.x + f * len, p.y - 2, 34, PAL.moon, 260);
-  p.zone.x += f * len;
-  p.invuln = Math.max(p.invuln, 0.35);
-  b.fx.stop(0.06);
-}
-
-/** 발도 직후 지나간 길에 칼바람이 몰아친다. 마지막 바람은 화면을 가른다. */
-function iaiAftershock(b: BattleScene, index: number): void {
-  const path = iaiPath;
-  if (!path) return;
-  const x = path.x0 + path.len * (0.15 + Math.random() * 0.7);
-  const dir = (Math.random() < 0.5 ? 1 : -1) as 1 | -1;
-  b.fx.slash(x, path.y - 2, dir, 30 + Math.random() * 10, 0xffe2c4, false, { rot: (Math.random() - 0.5) * 1.6, up: Math.random() < 0.5, speed: 1.5, style: 'steel', stretch: 1.6, squash: 0.7 });
-  b.fx.cut(x, path.y - 2, (Math.random() - 0.5) * 2.4, 70 + Math.random() * 50, [0xffe2c4, 0xffb0d0, 0xff8ad0, 0xffe0a0][index % 4]);
-  b.fx.spark(x, path.y - 2, 0xffe2c4, 1, Math.random());
-  flutter(b, x, path.y - 4, 'petal', hues(PAL.sakura), 5, { spread: 20, spreadY: 12, speed: 90, gravity: 50, sway: 16, life: 1100 });
-  const last = index === 4;
-  b.hitArea(path.x0, path.y - 26, path.len, 52, b.skillBase({ str: 1.0 }), { knock: last ? 80 : 10 });
-  if (last) {
-    b.fx.slash(path.x0 + path.len / 2, path.y - 2, 1, path.len * 0.55, 0xffffff, true, { squash: 0.35, style: 'steel' });
-    b.fx.cut(path.x0 + path.len / 2, path.y - 2, 0, path.len * 1.5, 0xffe2c4);
-    twinkles(b, path.x0 + path.len / 2, path.y - 8, path.len * 0.5, 0xffffff, 8, 360);
-    b.fx.flashScreen(0xffe2c4, 0.28, 180);
-    crescent(b, path.x0 + path.len / 2, path.y - 2, 1, path.len * 0.7, PAL.sakura, { from: -2.6, to: 2.6, ms: 420, squash: 0.35 });
-    rays(b, path.x0 + path.len / 2, path.y - 2, 14, 140, PAL.moon);
-    // 마지막 칼바람: 꽃잎이 한꺼번에 터져 오르고 분홍 결이 길을 휩쓴다.
-    wisps(b, path.x0 + path.len / 2, path.y - 2, PAL.sakura, 8, path.len * 0.6, 560, { curl: 2.2, width: 6 });
-    flutter(b, path.x0 + path.len / 2, path.y - 6, 'petal', hues(PAL.sakura), 26, { spread: path.len * 0.5, spreadY: 16, speed: 150, cone: 1.2, gravity: 40, sway: 18, life: 1500, within: 120 });
-    afterglow(b, path.x0 + path.len / 2, b.floorY(), path.len, PAL.sakura, 'petal', 1000);
-    b.fx.shake(0.9, 160);
-    b.fx.stop(0.08);
-    iaiPath = null;
   }
 }
 

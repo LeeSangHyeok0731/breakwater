@@ -62,9 +62,13 @@
 
 #62(머지됨): **전투 핵심 코드 리팩토링** (동작 변화 없음). 2,000줄짜리 `battleScene.ts`에서 탄·장판을 `battle/`로, `combat2d.ts`를 `combat/`으로, `ultimates.ts`를 `ultimates/`로 나눴다. 보스 리그의 프레임 시간 계산 5곳은 `BattleScene.rigStep()`으로 합쳤다. 손대지 않은 큰 파일: `data/phases.ts`·`data/monsters.ts`(데이터 표), `ui/setArt.ts`, `player2d.ts`, `monster2d.ts`, `fxArt.ts`, `vfx.ts`, 보스 파일들.
 
-#64(머지 대기, 2026-11-16): **군단장 선택 카드에 초상화** (사용자 요청 "얼굴을 보여주면서 선택"). `src/ui/legionPortrait.ts`가 `PixelArt`로 40×40 흉상 3장을 그려 data URL로 둔다 (리그 머리는 11~15px라 따로 그림). 옆얼굴은 주둥이처럼 보여서 엘프·군주는 두 눈이 보이는 비스듬한 정면으로 그렸다. 화면 확인용 `__bw.panel(tab)` 추가.
+#64(머지, 2026-11-25): **군단장 선택 카드에 초상화** (사용자 요청 "얼굴을 보여주면서 선택"). `src/ui/legionPortrait.ts`가 `PixelArt`로 40×40 흉상 3장을 그려 data URL로 둔다 (리그 머리는 11~15px라 따로 그림). 옆얼굴은 주둥이처럼 보여서 엘프·군주는 두 눈이 보이는 비스듬한 정면으로 그렸다. 화면 확인용 `__bw.panel(tab)` 추가.
 
 #65(머지, 2026-11-26): **검사 몸동작 새로 찍기** — 평타 5단(보법·몸 회전, 사용자 지정) + 스프링 보조 동작 + 스킬 5개(선풍·승천·십자·검기 난무·함성) + 궁극기 2개(천공 일섬·십자 심판). `src/game/swordMotion/`(`poses.ts` 키 포즈 보간·스프링, `rig.ts` 관절, `skillMotions.ts` 스킬·궁극기). 평타는 `SPEED`(0.78)로 전체 속도를 조절, 스킬 시간은 `SKILL_TIMING`. 천공 섬광은 몸동작 그대로 두고 마나검 소환만 화면 전체로 넓게. 새 동작은 지상에서 검 무기일 때만. 다음 후보: 다른 직업(도객·궁수·마법사·총잡이) 몸동작, 실제 손맛 튜닝.
+
+#66(머지, 2026-12-23): **도객 몸동작 새로 찍기** — 휜 칼로 평타 5단·스킬 5개·궁극기 3개.
+
+**스킬 타임라인 1단계 (2026-12-23, 머지 대기)**: 사용자 요청 "스킬 구조부터 갈아엎자, 실제 게임처럼". 동작 하나를 `MoveDef` 하나(시간표·자세·이동·타격·이펙트)로 묶고 전투 시간 하나로 돌린다. 도객을 모두 옮겼고, 나머지 직업은 아직 옛 `Player.action`으로 돈다. 설계 `docs/superpowers/specs/2026-12-23-skill-timeline-design.md`, 계획 `docs/superpowers/plans/2026-12-23-skill-timeline-dao.md`. 남은 순서: 검사 → 궁수·총잡이 → 마법사와 옛 구조 삭제. 직업마다 새 스킬 표를 사용자에게 먼저 보여 준다. 순수 코어 테스트는 `npm test`.
 
 색감 원칙: 이펙트 하나에 색을 한 가지만 쓰지 않는다. 바깥 빛·꼬리는 테두리 색(색상을 돌린 깊은 색), 결·알갱이 일부는 곁들임 색으로 칠한다. 새 이펙트를 만들 때는 `PAL.*`과 `tone(pal)`을 쓰고, 단색 숫자만 넘기는 `Fx` 도우미도 `tone.ts`의 `toneOf`/`vary`로 알아서 색이 갈린다.
 
@@ -153,7 +157,8 @@
 | `src/game/battleScene.ts` | 전투 루프, 피해(`hitMonster`, `src`, `withSource`), 웨이브·결과, 궁극기 채널, 수련장 연결. 탄·장판은 아래 두 파일을 부르는 창구(`spawnPlayerBolt`, `addField` …)만 둔다 |
 | `src/game/battle/projectiles.ts` | 플레이어 투사체와 적 탄 (`Projectiles`) |
 | `src/game/battle/hazards.ts` | 장판·공격 예고·충격파·불기둥·운석·레이저 줄기 (`Hazards`) |
-| `src/game/combat/` | 플레이어 공격. `index.ts` 입력 처리, `basic.ts` 평타 연계·강화 공격, `hits.ts` 동작별 타격(`performHit`), `skills.ts` 일반 스킬 시전(`tryCast`), `shared.ts` 히트박스·공유 값 |
+| `src/game/moves/` | 타임라인 동작. `timeline.ts`·`inputBuffer.ts`·`echoQueue.ts` 순수 코어, `run.ts` 진행, `echoes.ts` 늦은 참격, `dao/` 도객 동작. 피해 계수는 `src/data/skillPower.ts` |
+| `src/game/combat/` | 플레이어 공격 (옮기지 않은 직업). `index.ts` 입력 처리, `basic.ts` 평타 연계·강화 공격, `hits.ts` 동작별 타격(`performHit`), `skills.ts` 일반 스킬 시전(`tryCast`), `shared.ts` 히트박스·공유 값 |
 | `src/game/ultimates/` | 상급·궁극 스킬. 무기별 파일(`sword.ts` `dao.ts` `bow.ts` `gun.ts` `staff.ts`), `shared.ts` 공용 도우미, `index.ts` 이름표와 `castUltimate` |
 | `src/game/monster2d.ts` | 몬스터 공통 AI·LOOKS, 행동 연결 |
 | `src/game/mobs/` | 챕터별 몬스터 행동 |

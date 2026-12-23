@@ -59,10 +59,6 @@ export function daoLastFrame(step: number): number {
   return DAO_COMBOS[step - 1].length - 1;
 }
 
-export function hasDaoMotion(step: number): boolean {
-  return step >= 1 && step <= DAO_COMBOS.length;
-}
-
 export function daoSkillTexKey(skill: DaoSkill): string {
   return `dao-skill-${skill}`;
 }
@@ -77,10 +73,6 @@ export function daoSkillFrameAt(skill: DaoSkill, t: number): number {
     f = from + ((f - from) % Math.max(1, n - 1 - from));
   }
   return Math.max(0, Math.min(n - 1, f));
-}
-
-export function isDaoSkill(name: string | undefined): name is DaoSkill {
-  return name !== undefined && name in DAO_SKILL_MOTIONS;
 }
 
 function setPx(b: Buf, x: number, y: number, color: number): void {

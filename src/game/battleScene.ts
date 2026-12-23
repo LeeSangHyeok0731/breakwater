@@ -29,6 +29,7 @@ import { RaidFight } from './raid/raidFight';
 import { buildLevel, FLOOR_Y, VIEW_H, type Level } from './world';
 import { ORB_FX, Projectiles } from './battle/projectiles';
 import { Hazards } from './battle/hazards';
+import { Echoes } from './moves/echoes';
 
 export type { BoltSpec, EnemyBoltOpts } from './battle/projectiles';
 export type { FieldSpec } from './battle/hazards';
@@ -64,7 +65,7 @@ const HIT_COLOR: Record<WeaponType, number> = {
 const BUFF_COLOR: Record<string, number> = {
   cry: 0xffb040,
   amp: 0x7fe8ff,
-  rage: 0xff5a3a,
+  rage: 0x9a7aff,
   haste: 0x9ff0c0,
   tactical: 0xffd890,
 };
@@ -107,6 +108,8 @@ export class BattleScene extends Phaser.Scene {
   private monsterGroup!: Phaser.Physics.Arcade.Group;
   private projectiles!: Projectiles;
   private hazards!: Hazards;
+  /** 도객의 늦은 참격 */
+  echoes!: Echoes;
   /** 버프 기운이 피어오르는 간격 */
   private auraTimer = 0;
 
@@ -264,6 +267,7 @@ export class BattleScene extends Phaser.Scene {
     cam.setDeadzone(60, 40);
     cam.fadeIn(300);
 
+    this.echoes = new Echoes(this);
     this.hazards = new Hazards(this);
     this.projectiles = new Projectiles(this);
 
@@ -289,6 +293,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private cleanup(): void {
+    this.freeze(false);
     // this.anims는 게임 전체가 함께 쓰므로, 일시정지 중에 나가면 마을까지 멈춘 채로 남는다.
     this.anims.resumeAll();
     this.raid?.destroy();
@@ -305,6 +310,7 @@ export class BattleScene extends Phaser.Scene {
     const dt = Math.min(deltaMs / 1000, 0.05);
     const input = this.keys;
     if (this.ended) {
+      this.freeze(false);
       input.endFrame();
       return;
     }
@@ -320,10 +326,12 @@ export class BattleScene extends Phaser.Scene {
     if (this.fx.hitstop > 0) {
       this.fx.hitstop -= dt;
       if (!this.physics.world.isPaused) this.physics.pause();
+      this.freeze(true);
       // 멈춘 동안 누른 키(점프·구르기·스킬)는 버리지 않고 다음 프레임에 처리한다.
       return;
     }
     if (this.physics.world.isPaused) this.physics.resume();
+    this.freeze(false);
 
     const p = this.player;
     p.updateTimers(dt);
@@ -337,6 +345,7 @@ export class BattleScene extends Phaser.Scene {
     if (dev.noCooldown) for (const id of p.cooldowns.keys()) p.cooldowns.set(id, 0);
     p.onPlatform = p.grounded && p.feet < FLOOR_Y - 4;
     updatePlayerCombat(this, dt);
+    this.echoes.update(dt);
     this.usePotions(dt);
     p.updateMovement(dt, input);
     p.animate();
@@ -376,6 +385,15 @@ export class BattleScene extends Phaser.Scene {
       if (c !== undefined) this.fx.embers(p.x, p.feet - 4, c, 1, 8, 34, 650);
     }
     if (p.slowTime > 0) this.fx.burst(p.x, p.y, 0x8fe0ff, 1, 20, 400);
+  }
+
+  /** 히트스톱: 이펙트의 트윈·타이머·애니메이션도 몸과 함께 멈춘다. anims는 게임 전체가 함께 쓰므로 나갈 때 꼭 푼다. */
+  private freeze(on: boolean): void {
+    const k = on ? 0 : 1;
+    if (this.tweens.timeScale === k) return;
+    this.tweens.timeScale = k;
+    this.time.timeScale = k;
+    this.anims.globalTimeScale = k;
   }
 
   private togglePause(): void {
@@ -496,6 +514,7 @@ export class BattleScene extends Phaser.Scene {
     m.hp -= dmg;
     this.hitHook?.(m);
     this.training?.record(m, dmg, crit, this.src);
+    this.echoes.onHit(m, base);
     // 탄검강의 타격도 다음 마나검으로 쌓인다.
     this.skyStacks++;
     m.onHit(p.x, opts.knock ?? 0, !opts.silent);
@@ -696,12 +715,17 @@ export class BattleScene extends Phaser.Scene {
     // 세트 효과의 받는 피해 감소
     const dmg = Math.max(1, Math.round(amount * (1 - p.derived.damageReduce)));
     p.hp -= dmg;
-    p.hurtTimer = 0.35;
+    // 강인한 동작은 피해만 받는다. 유지되는 동작(혈월 모으기)은 밀리지만 끊기지 않는다.
+    const armored = !!p.move?.armored;
+    p.hurtTimer = armored ? 0 : 0.35;
     // 맞으면 잠깐 무적이 되어 연속으로 맞지 않는다.
     p.invuln = 0.7;
-    p.action = null;
-    p.charge = -1;
-    if (!p.guarding) p.knockback(src.x, 150);
+    if (!armored) {
+      if (p.move?.def.poise !== 'hold') p.endMove();
+      p.action = null;
+      p.charge = -1;
+      if (!p.guarding) p.knockback(src.x, 150);
+    }
     this.hud.hurt();
     this.fx.text(p.x, headY, `-${dmg}`, 'player');
     this.fx.shake(0.6, 120);
