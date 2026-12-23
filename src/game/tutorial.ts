@@ -217,6 +217,7 @@ export class Tutorial {
     const b = this.b;
     const p = b.player;
     b.setBeam(false);
+    p.endMove();
     p.action = null;
     p.charge = -1;
     p.resetCombo();

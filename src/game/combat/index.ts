@@ -5,7 +5,8 @@ import { sfx } from '../../core/audio';
 import type { BattleScene } from '../battleScene';
 import { BASIC_ACTIONS } from '../player2d';
 import { releaseOrb, fireArrow, comboPop, gunCombo, startReload } from './basic';
-import { DAO_TIMING } from '../swordMotion/daoMotions';
+import { DAO_AIR, DAO_BASICS, DAO_CLEAVE, DAO_CROUCH } from '../moves/dao/basic';
+import { updateMove } from '../moves/run';
 import { SWORD_TIMING } from '../swordMotion/poses';
 import { performHit, updateLaser } from './hits';
 import { CHANNELS, combatState } from './shared';
@@ -14,6 +15,8 @@ import { tryCast } from './skills';
 export function updatePlayerCombat(b: BattleScene, dt: number): void {
   const p = b.player;
   const input = b.keys;
+  // 궁극기 채널 중에도 자세는 흐른다.
+  updateMove(b, dt);
   // 궁극기 채널 중에는 공격·스킬·구르기·무기 교체를 못 한다 (혈월 발도를 모으는 동안은 걸을 수는 있다).
   if (p.dead || p.hoverTime > 0 || b.ult?.lock) return;
 
@@ -33,28 +36,24 @@ export function updatePlayerCombat(b: BattleScene, dt: number): void {
     b.fx.ring(p.x + p.facing * 10, p.y, 18, 0x9fdcff, 220);
     b.fx.spark(p.x + p.facing * 12, p.y - 4, 0xffffff, 1);
   }
-  const wantGuard = p.isMelee && input.isDown('guard') && !p.action && p.dodgeTime <= 0 && p.grounded;
-  if (wantGuard && !p.guarding) p.parryTimer = 0.22 + p.derived.passive.parryWindow;
+  if (input.pressed('attack')) p.attackBuf.press(true);
+  const wantGuard = p.isMelee && input.isDown('guard') && !p.action && (!p.move || p.move.tl.canCancel('attack')) && p.dodgeTime <= 0 && p.grounded;
+  if (wantGuard && !p.guarding) {
+    p.endMove();
+    p.parryTimer = 0.22 + p.derived.passive.parryWindow;
+  }
   p.guarding = wantGuard;
 
   advance(b, dt);
 
-  const free = !p.action && !p.guarding && p.dodgeTime <= 0;
+  const free = !p.action && (!p.move || p.move.tl.canCancel('attack')) && !p.guarding && p.dodgeTime <= 0;
   const type = p.weapon.def.type;
-  const attack = input.pressed('attack') || input.isDown('attack');
+  const attack = input.pressed('attack') || input.isDown('attack') || (type === 'dao' && p.attackBuf.peek() === true);
   p.ads = type === 'gun' && input.isDown('special') && p.grounded && p.dodgeTime <= 0;
 
   switch (type) {
     case 'sword':
-    case 'dao':
-      if (type === 'dao' && p.charge >= 0) {
-        p.charge += dt;
-        if (!input.isDown('special')) {
-          combatState.cleaveCharge = Math.min(p.charge, 1);
-          p.charge = -1;
-          p.startAction('cleave', 0.45, [0.15]);
-        }
-      } else if (free && attack) {
+      if (free && attack) {
         if (!p.grounded) {
           p.resetCombo();
           p.startAction('airSlash', 0.32, [0.1]);
@@ -64,13 +63,36 @@ export function updatePlayerCombat(b: BattleScene, dt: number): void {
         } else {
           const n = p.nextCombo();
           comboPop(b, n);
-          const [dur, hits] = (type === 'sword' ? SWORD_TIMING : DAO_TIMING)[n - 1];
+          const [dur, hits] = SWORD_TIMING[n - 1];
           p.startAction('slash', dur, hits);
           p.action!.step = n;
         }
+      } else if (free && input.pressed('special')) p.startAction('thrust', 0.5, [0.18]);
+      break;
+    case 'dao':
+      if (p.charge >= 0) {
+        p.charge += dt;
+        if (!input.isDown('special')) {
+          combatState.cleaveCharge = Math.min(p.charge, 1);
+          p.charge = -1;
+          p.startMove(DAO_CLEAVE, 'special');
+        }
+      } else if (free && attack) {
+        p.attackBuf.clear();
+        if (!p.grounded) {
+          p.resetCombo();
+          p.startMove(DAO_AIR, 'basic');
+        } else if (p.crouching) {
+          p.resetCombo();
+          p.startMove(DAO_CROUCH, 'basic');
+        } else {
+          const n = p.nextCombo();
+          comboPop(b, n);
+          p.startMove(DAO_BASICS[n - 1], 'basic');
+        }
       } else if (free && input.pressed('special')) {
-        if (type === 'sword') p.startAction('thrust', 0.5, [0.18]);
-        else p.charge = 0;
+        p.endMove();
+        p.charge = 0;
       }
       break;
     case 'staff':

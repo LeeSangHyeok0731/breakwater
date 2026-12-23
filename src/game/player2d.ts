@@ -11,6 +11,8 @@ import { DEPTH } from './fx';
 import type { Derived } from './stats';
 import { DAO_AIRBORNE } from './swordMotion/daoMotions';
 import { daoFrameAt, daoLastFrame, daoSkillFrameAt, daoSkillTexKey, daoTexKey, hasDaoMotion, isDaoSkill, hasSwordMotion, isSwordSkill, SWORD_ORIGIN_X, skillFrameAt, skillTexKey, swordFrameAt, swordLastFrame, swordTexKey, type DaoSkill, type SwordSkill } from './swordMotion';
+import { InputBuffer } from './moves/inputBuffer';
+import { MoveRun, type MoveDef } from './moves/types';
 import { toneOf } from './tone';
 import { flutter, glow, pop, twinkles, wisps, type Palette3 } from './vfx';
 
@@ -142,6 +144,13 @@ export class Player {
   cooldowns = new Map<string, number>();
   buffs: Buff[] = [];
 
+  /** 타임라인으로 도는 동작 (옮긴 직업). 옮기지 않은 직업은 action을 쓴다. */
+  move: MoveRun | null = null;
+  /** 바로 앞에 적이 있다 (파고드는 이동을 멈춰, 적을 지나쳐 헛치지 않게 한다) */
+  contact = false;
+  /** 미리 눌러 둔 스킬 슬롯과 평타 */
+  readonly skillBuf = new InputBuffer<number>(0.2);
+  readonly attackBuf = new InputBuffer<true>(0.2);
   action: PlayerAction | null = null;
   /** 평타 연계: 지금 몇 단인지 (0이면 연계 없음, 1~COMBO_MAX) */
   combo = 0;
@@ -194,6 +203,7 @@ export class Player {
 
   private lastAnimAction: PlayerAction | null = null;
   private lastAnimSeg = 0;
+  private lastAnimMove: MoveRun | null = null;
   /** 직전 프레임에 검 평타 칸을 직접 골라 보였는가 (그러면 애니메이션 재생이 멈춘 상태다) */
   private posed = false;
   /** 검 평타가 마지막으로 끝난 단과 시각(ms). 이어 치는 동안 자세를 잠깐 붙들어 끊기지 않게 한다. */
@@ -299,7 +309,20 @@ export class Player {
     this.buffs.push(buff);
   }
 
+  startMove(def: MoveDef, src: string): void {
+    this.endMove();
+    this.action = null;
+    this.move = new MoveRun(def, src);
+  }
+
+  /** 동작을 끊는다. 아직 안 나간 타격은 나가지 않는다. */
+  endMove(): void {
+    this.move?.tl.stop();
+    this.move = null;
+  }
+
   startAction(kind: ActionKind, dur: number, hits: number[] = []): void {
+    this.endMove();
     this.action = { kind, t: 0, dur, hits, done: 0 };
   }
 
@@ -318,6 +341,9 @@ export class Player {
 
   /** 직업 교체: 장착한 무기(직업)를 차례로 오간다. 평소에는 2개, 체험장에서는 5개다. */
   swapWeapon(): void {
+    this.endMove();
+    this.skillBuf.clear();
+    this.attackBuf.clear();
     this.active = (this.active + 1) % this.weapons.length;
     this.resetCombo();
     this.action = null;
@@ -334,6 +360,7 @@ export class Player {
   nextSkillPage(): boolean {
     const w = this.weapon;
     if (w.pages.length < 2) return false;
+    this.skillBuf.clear();
     w.page = (w.page + 1) % w.pages.length;
     w.slots = w.pages[w.page];
     return true;
@@ -365,6 +392,7 @@ export class Player {
 
   /** 공중의 y까지 날아올라 정해진 시간 동안 머문다. 그동안은 맞지 않는다. */
   startHover(y: number, time: number): void {
+    this.endMove();
     this.hoverY = y;
     this.hoverTime = time;
     this.invuln = Math.max(this.invuln, time + 0.2);
@@ -377,6 +405,8 @@ export class Player {
   }
 
   updateTimers(dt: number): void {
+    this.skillBuf.tick(dt);
+    this.attackBuf.tick(dt);
     if (this.hoverTime > 0) {
       this.hoverTime -= dt;
       if (this.hoverTime <= 0) this.body.setAllowGravity(true);
@@ -432,6 +462,8 @@ export class Player {
   tryDodge(input: Input): boolean {
     if (input.pressed('dodge')) this.dodgeBuf = DODGE_BUFFER;
     if (this.dodgeBuf <= 0 || this.dodgeCd > 0 || this.dodgeTime > 0 || this.dead || this.hoverTime > 0 || this.locked) return false;
+    // 타격 도중이면 눌러 둔 것이 남아, 0.18초 안에 틈이 오면 구른다.
+    if (this.move && !this.move.tl.canCancel('dodge')) return false;
     this.dodgeBuf = 0;
     const wish = (input.isDown('right') ? 1 : 0) - (input.isDown('left') ? 1 : 0);
     const dir = wish === 0 ? this.facing : (wish as 1 | -1);
@@ -445,6 +477,7 @@ export class Player {
   }
 
   startDodge(): void {
+    this.endMove();
     this.resetCombo();
     this.dodgeTime = DODGE_TIME;
     this.dodgeCd = DODGE_CD * this.derived.passive.dodgeCdMul;
@@ -520,6 +553,7 @@ export class Player {
 
   /** 넉백: 맞은 방향 반대로 튕겨 나간다. */
   knockback(fromX: number, power: number): void {
+    if (this.move?.armored) return;
     this.rising = false;
     const dir = this.x >= fromX ? 1 : -1;
     this.body.setVelocity(dir * power, -power * 0.6);
@@ -564,21 +598,28 @@ export class Player {
     const left = input.isDown('left');
     const right = input.isDown('right');
     // 평타 중에는 방향을 바꿀 수 있다 (연계 도중 뒤의 적을 칠 수 있게). 스킬·차징은 방향이 고정된다.
-    const lockFacing = (this.action !== null && !BASIC_ACTIONS.has(this.action.kind)) || this.charge >= 0;
+    const mv = this.move;
+    const lockFacing = (this.action !== null && !BASIC_ACTIONS.has(this.action.kind)) || (mv !== null && !mv.def.basic) || this.charge >= 0;
     if (!lockFacing) {
       if (left && !right) this.facing = -1;
       else if (right && !left) this.facing = 1;
     }
 
-    this.crouching = this.grounded && input.isDown('down') && !this.action;
+    this.crouching = this.grounded && input.isDown('down') && !this.action && (!mv || !!mv.def.crouch);
     let wish = (right ? 1 : 0) - (left ? 1 : 0);
     if (this.crouching || this.guarding || this.ads) wish = 0;
     let speed = this.moveSpeed();
     if (this.charge >= 0 || this.action?.kind === 'laser' || this.action?.kind === 'snipe') speed *= 0.35;
     else if (this.action && this.grounded && !BASIC_ACTIONS.has(this.action.kind)) speed *= 0.4;
+    else if (mv && this.grounded) speed *= mv.def.walk ?? (mv.def.basic ? 1 : 0.4);
     const vx = body.velocity.x;
     const k = (c: number): number => Math.min(1, c * 60 * dt);
-    if (this.hurtTimer > 0.15) {
+    let root = mv && (this.grounded || mv.def.air) ? mv.tl.motionVx() : undefined;
+    if (root !== undefined && root > 0 && this.contact) root = 0;
+    if (root !== undefined) {
+      // 동작에 정해진 이동. 같은 쪽으로 걷고 있었다면 더 빠른 쪽을 쓴다.
+      body.setVelocityX(this.facing * (root < 0 ? root : Math.max(root, wish === this.facing ? speed : 0)));
+    } else if (this.hurtTimer > 0.15) {
       // 넉백 중에는 조작이 덜 먹힌다.
       body.setVelocityX(vx + (wish * speed - vx) * k(0.05));
     } else if (this.grounded) {
@@ -609,7 +650,7 @@ export class Player {
         if (body.velocity.y < JUMP_CUT_V) body.setVelocityY(JUMP_CUT_V);
       }
     }
-    if (this.jumpBuf > 0 && !this.guarding) {
+    if (this.jumpBuf > 0 && !this.guarding && (!mv || mv.tl.canCancel('jump'))) {
       // 발판 끝에서 막 떨어진 참이면 땅에서 뛴 것으로 친다 (더블 점프를 쓰지 않는다).
       const onGround = this.grounded || (this.coyote > 0 && body.velocity.y >= 0);
       if (onGround) {
@@ -620,11 +661,13 @@ export class Player {
           this.dropTimer = 0.3;
           body.setVelocityY(40);
         } else {
+          this.leaveMove();
           body.setVelocityY(JUMP_V);
           this.rising = true;
         }
       } else if (this.airJumps > 0 && input.pressed('jump')) {
         // 더블 점프: 공중에서 한 번 더 (미리 눌러 둔 것으로는 나가지 않는다)
+        this.leaveMove();
         this.jumpBuf = 0;
         this.airJumps--;
         if (wish !== 0 && !input.isDown('up')) {
@@ -657,6 +700,11 @@ export class Player {
 
   /** 지금 발판 위에 서 있는가 (BattleScene/TownScene이 매 프레임 갱신) */
   onPlatform = false;
+
+  /** 점프로 동작을 끊는다 (혈월을 모으는 동안은 뛰어도 이어진다). */
+  private leaveMove(): void {
+    if (this.move?.def.poise !== 'hold') this.endMove();
+  }
 
   /** 더블 점프할 때 발밑에 퍼지는 바람 */
   private jumpPuff(): void {
@@ -725,6 +773,24 @@ export class Player {
     let swordPose = false;
     if (this.dead) this.play('hero-hurt');
     else if (this.hurtTimer > 0.2) this.play('hero-hurt');
+    else if (this.move) {
+      const { def, tl } = this.move;
+      if (def.tex && def.frame && (this.grounded || def.air)) {
+        // 흐른 시간에 맞는 칸을 직접 보인다 (타격 시점에 타격 칸이 온다).
+        s.anims.stop();
+        s.setTexture(def.tex, def.frame(tl.t));
+        this.posed = true;
+        swordPose = true;
+        this.lastSwordStep = def.step ?? 0;
+        this.lastComboWeapon = 'dao';
+        this.lastSwordAt = this.scene.time.now;
+      } else {
+        // 새 동작이면 처음부터 튼다.
+        if (this.lastAnimMove !== this.move) this.posed = true;
+        this.play(def.anim ?? 'hero-jump-attack');
+      }
+      this.lastAnimMove = this.move;
+    }
     else if (a && (a.motion || !RANGED_ACTIONS.has(a.kind))) {
       const moves = MOVES[a.kind];
       const name: string = a.motion ?? a.kind;
